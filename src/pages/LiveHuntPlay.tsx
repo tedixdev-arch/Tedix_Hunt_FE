@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { ApiError } from '../services/api/client'
 import { gameplayApi, gameplayError, type AnswerResult, type CurrentCheckpoint, type CustomExerciseResponse, type LeaderboardEntry, type PlayState } from '../services/api/gameplay'
+import { TeamStatus } from '../features/play/TeamStatus'
+import { KeyEarned, ownKey, TeamAnswered, TeamProgress, TeamSolve } from '../features/play/TeamScreens'
 import { CustomExercisePlay } from '../features/play/CustomExercisePlay'
 
 /** Live, server-authoritative play. All checking, scoring and progression happen on the API. */
@@ -146,7 +149,7 @@ function Navigate({ state, onArrived }: { state: PlayState; onArrived: (next: Pl
   </section>
 }
 
-function Challenge({ state, onResult }: { state: PlayState; onResult: (result: AnswerResult) => void }) {
+function Challenge({ state, onResult, onStale }: { state: PlayState; onResult: (result: AnswerResult) => void; onStale: () => void }) {
   const current = state.current!
   const story = current.story ?? { answerKeys: [] }
   const teamStage = state.stage === 'team'
@@ -166,8 +169,22 @@ function Challenge({ state, onResult }: { state: PlayState; onResult: (result: A
         : await gameplayApi.answerPersonal(state.huntId, current.checkpointId, { [key]: value })
       if (!result.correct) setFeedback('Not quite. Check your reasoning and try again.')
       onResult(result)
-    } catch (e) { setFeedback(gameplayError(e)) } finally { setBusy(false) }
+    } catch (e) {
+      // A teammate answered first: show the shared result instead of an error.
+      const code = e instanceof ApiError ? (e.details as { error?: unknown } | undefined)?.error : undefined
+      if (state.team && (code === 'stage_already_solved' || code === 'checkpoint_not_current')) onStale()
+      else { setFeedback(gameplayError(e)); if (code === 'team_not_ready') onStale() }
+    } finally { setBusy(false) }
   }
+  const teamChallenge = current.team
+  if (teamStage && state.team) return <TeamSolve state={state} feedback={feedback} busy={busy} canSubmit={(exercise ? !!response : !!value.trim()) && state.huntStatus === 'active'} onSubmit={() => void submit()}>
+    {exercise ? <CustomExercisePlay key={`${current.checkpointId}:${state.stage}`} exercise={exercise} onChange={setResponse} hideEvidence /> : teamChallenge && <div className="grid gap-4">
+      <h1 className="text-center text-2xl font-extrabold">{teamChallenge.teamPrompt}</h1>
+      {teamChallenge.teamRule && <p className="rounded-lg p-2 font-mono">{teamChallenge.teamRule}</p>}
+      {teamChallenge.teamDisplay && teamChallenge.teamKind === 'clue-synthesis' && <p className="text-center font-mono text-2xl tracking-[0.3em]">{teamChallenge.teamDisplay}</p>}
+      {teamChallenge.teamInstruction && <p className="text-sm">{teamChallenge.teamInstruction}</p>}
+      <TeamInput current={current} value={value} onChange={setValue} /></div>}
+  </TeamSolve>
   return <section className="flex flex-1 flex-col gap-4">
     <p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">{teamStage ? 'Team challenge' : 'Private challenge'} · {current.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${current.ordinal}`}</p>
     {exercise ? <>
@@ -188,6 +205,7 @@ function Challenge({ state, onResult }: { state: PlayState; onResult: (result: A
         {current.team?.teamInstruction && <p className="mt-3 text-sm text-slate-300">{current.team.teamInstruction}</p>}
         <div className="mt-4"><TeamInput current={current} value={value} onChange={setValue} /></div></div>
     </>}
+    {state.team && <TeamStatus team={state.team} />}
     {feedback && <p role="alert" className="text-amber-200">{feedback}</p>}
     <button className={`${button} mt-auto`} disabled={busy || (exercise ? !response : !value.trim()) || state.huntStatus !== 'active'} onClick={() => void submit()}>{busy ? 'Checking…' : 'Submit answer'}</button>
   </section>
@@ -197,21 +215,49 @@ export function LiveHuntPlayPage() {
   const { huntId = '' } = useParams()
   const [state, setState] = useState<PlayState | null>(null)
   const [error, setError] = useState('')
-  const [celebration, setCelebration] = useState<{ title: string; text?: string; points?: number } | null>(null)
+  const [celebration, setCelebration] = useState<{ title: string; text?: string; points?: number; earned?: string; answer?: string; submittedBy?: string | null } | null>(null)
+  // The Team challenge opens per checkpoint by choice, once ready; a reload returns to the shared progress screen.
+  const [opened, setOpened] = useState<string | null>(null)
   const [panel, setPanel] = useState<'leaderboard' | 'help' | null>(null)
   const stateRef = useRef(state); stateRef.current = state
+  // An older response must never overwrite a newer one (polling overlaps with answers).
+  const sequence = useRef(0)
+  const show = useCallback((next: PlayState) => {
+    const before = stateRef.current
+    // A teammate's accepted answer completes the checkpoint here too: say who answered and with what.
+    const shared = before?.team && before.current?.checkpointId !== next.current?.checkpointId
+      ? next.history.find(h => h.checkpointId === before.current?.checkpointId && h.teamAnswer) : undefined
+    if (shared) setCelebration({ title: next.stage === 'finished' ? 'Mission complete!' : 'Checkpoint complete!',
+      answer: shared.teamAnswer!, submittedBy: shared.submittedBy, text: shared.storySuccess ?? undefined, points: next.score - before!.score })
+    stateRef.current = next
+    setState(next)
+  }, [])
   const load = useCallback(async () => {
-    try { setState(await gameplayApi.state(huntId)); setError('') } catch (e) { setError(gameplayError(e)) }
-  }, [huntId])
+    const mine = ++sequence.current
+    try { const next = await gameplayApi.state(huntId); if (mine === sequence.current) { show(next); setError('') } }
+    catch (e) { if (mine === sequence.current) setError(gameplayError(e)) }
+  }, [huntId, show])
   useEffect(() => { void load() }, [load])
   // Poll while waiting on the Organizer (start/resume or manual check-in); stop once playing or finished.
   useEffect(() => {
     const timer = window.setInterval(() => { const s = stateRef.current; if (!s || s.stage === 'waiting' || s.stage === 'navigate') void load() }, 10000)
     return () => window.clearInterval(timer)
   }, [load])
+  // Teammates' progress, clues and answers appear without reloading.
+  const teamPlay = !!state?.team && state.stage !== 'finished' && state.stage !== 'waiting'
+  useEffect(() => {
+    if (!teamPlay) return
+    const timer = window.setInterval(() => void load(), 3000)
+    return () => window.clearInterval(timer)
+  }, [teamPlay, load])
   function onResult(result: AnswerResult) {
+    ++sequence.current
     const gained = result.state.score - (state?.score ?? result.state.score)
-    if (result.correct) {
+    const earned = result.correct && result.stage === 'personal' && result.state.stage === 'team' && result.state.team ? ownKey(result.state.team) : null
+    if (earned) setCelebration({ title: 'Correct.', earned, text: [result.reveal?.successText, result.reveal?.recallCard && `Card: ${result.reveal.recallCard}`].filter(Boolean).join(' · ') || undefined, points: gained })
+    else if (result.correct && result.stage === 'team' && result.state.team && result.reveal?.teamAnswer) {
+      setCelebration({ title: 'Access complete', answer: result.reveal.teamAnswer, submittedBy: 'you', text: result.reveal.storySuccess, points: gained })
+    } else if (result.correct) {
       setCelebration(result.stage === 'personal' && !result.checkpointCompleted
         ? { title: 'Correct!', text: [result.reveal?.successText, result.reveal?.recallCard && `Card: ${result.reveal.recallCard}`].filter(Boolean).join(' · ') || undefined, points: gained }
         : { title: result.state.stage === 'finished' ? 'Mission complete!' : 'Checkpoint complete!', text: [result.reveal?.storySuccess ?? result.reveal?.successText, result.reveal?.recallCard && `Card: ${result.reveal.recallCard}`].filter(Boolean).join(' · ') || undefined, points: gained })
@@ -228,18 +274,21 @@ export function LiveHuntPlayPage() {
     </header>
     {error && <p role="alert" className="mt-3 rounded-xl bg-amber-400/10 p-3 text-amber-200">{error}</p>}
     <div className="mt-6 flex flex-1 flex-col">
-      {celebration ? <section className="flex flex-1 flex-col justify-center gap-4 text-center" role="status">
+      {celebration?.earned ? <KeyEarned contribution={celebration.earned} successText={celebration.text} points={celebration.points} onContinue={() => setCelebration(null)} />
+      : celebration?.answer ? <TeamAnswered answer={celebration.answer} submittedBy={celebration.submittedBy} text={celebration.text} points={celebration.points} finished={state.stage === 'finished'} onContinue={() => setCelebration(null)} />
+      : celebration ? <section className="flex flex-1 flex-col justify-center gap-4 text-center" role="status">
         <p className="text-5xl font-extrabold text-emerald-300">{celebration.title}</p>
         {!!celebration.points && <p className="text-2xl font-bold">{celebration.points > 0 ? '+' : ''}{celebration.points} points</p>}
         {celebration.text && <p className="text-lg text-slate-200">{celebration.text}</p>}
         <button className={`${button} mt-6`} onClick={() => setCelebration(null)} autoFocus>Continue</button>
       </section>
       : state.stage === 'waiting' ? <section className="flex flex-1 flex-col justify-center gap-3"><h1 className="text-4xl font-extrabold">{state.mission.name ?? state.mission.displayName}</h1>{state.mission.briefing && <p className="text-slate-300">{state.mission.briefing}</p>}<p className={card} role="status">{state.huntStatus === 'paused' ? 'The Organizer paused the Hunt. Your progress is saved.' : "The Hunt hasn't started yet. Stay with your Organizer. This screen updates automatically."}</p></section>
-      : state.stage === 'navigate' ? <Navigate state={state} onArrived={setState} />
+      : state.stage === 'navigate' ? <><Navigate state={state} onArrived={next => { ++sequence.current; show(next) }} />{state.team && <div className="mt-4"><TeamStatus team={state.team} /></div>}</>
       : state.stage === 'finished' ? <section className="flex flex-1 flex-col gap-4"><p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">Mission complete</p><h1 className="text-4xl font-extrabold">{state.mission.signal ?? state.mission.displayName}</h1><p className="text-3xl font-bold">{state.score} points</p>
-          <ol className="grid gap-2">{state.history.map(h => <li key={h.checkpointId} className={card}><p className="text-xs uppercase tracking-wider text-slate-400">{h.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${h.ordinal}`} · {h.location}</p><p className="mt-1 font-bold">{h.storyObjective}</p>{h.teamAnswer && <p className="mt-1 font-mono text-emerald-300">{h.teamAnswer}</p>}</li>)}</ol>
+          <ol className="grid gap-2">{state.history.map(h => <li key={h.checkpointId} className={card}><p className="text-xs uppercase tracking-wider text-slate-400">{h.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${h.ordinal}`} · {h.location}</p><p className="mt-1 font-bold">{h.storyObjective}</p>{h.teamAnswer && <p className="mt-1 font-mono text-emerald-300">{h.teamAnswer}</p>}{h.submittedBy && <p className="text-sm text-slate-400">Submitted by {h.submittedBy}</p>}</li>)}</ol>
           <button className={button} onClick={() => setPanel('leaderboard')}>See the leaderboard</button></section>
-      : state.current?.playable ? <Challenge state={state} onResult={onResult} />
+      : state.stage === 'team' && state.team && !(state.team.ready && opened === state.current?.checkpointId) ? <TeamProgress team={state.team} onOpen={() => setOpened(state.current!.checkpointId)} />
+      : state.current?.playable ? <Challenge state={state} onResult={onResult} onStale={() => void load()} />
       : <p className={card} role="alert">This checkpoint's challenge can't be played in the app yet. Contact your Organizer.</p>}
     </div>
     {panel === 'leaderboard' && <Leaderboard huntId={state.huntId} onClose={() => setPanel(null)} />}

@@ -39,6 +39,13 @@ export interface CurrentCheckpoint {
   /** Present when the current stage is a custom exercise instead of predefined content. */
   personalExercise?: CustomExercisePlay; teamExercise?: CustomExercisePlay
 }
+/** Team Hunters only, once placed in a Team. `key` is null until the server releases it; `openSlots` await joined participants. */
+export interface TeamStatus {
+  id: string; name: string; size: number; hasTeamChallenge: boolean
+  ready: boolean; waitingFor: string[]; openSlots: number; attempts: number; completed: boolean
+  members: Array<{ participantId: string | null; displayName: string; isYou: boolean; virtual: boolean; personalCompleted: boolean
+    status: 'on_the_way' | 'working' | 'ready' | 'completed'; key: string | null }>
+}
 export interface PlayState {
   huntId: string; participantId: string; huntName: string
   huntStatus: 'published' | 'active' | 'paused'
@@ -47,8 +54,11 @@ export interface PlayState {
   score: number; startedAt: string | null; finishedAt: string | null; durationMinutes: number | null
   checkpoints: Array<{ checkpointId: string; ordinal: number; kind: 'regular' | 'finish'; accessState: 'not_yet_accessible' | 'eligible_for_proximity' | 'proximity_verified'; completed: boolean }>
   stage: PlayStage
+  /** Single Hunters never receive `team` or Team challenge content. */
+  format?: 'team' | 'solo' | null
+  team?: TeamStatus
   current: CurrentCheckpoint | null
-  history: Array<{ checkpointId: string; ordinal: number; kind: string; location: string | null; storyObjective: string | null; storySuccess?: string | null; teamAnswer?: string | null; completedAt: string | null }>
+  history: Array<{ checkpointId: string; ordinal: number; kind: string; location: string | null; storyObjective: string | null; storySuccess?: string | null; teamAnswer?: string | null; submittedBy?: string | null; completedAt: string | null }>
   /** Platform Settings shown to participants. */
   safety?: { emergencyNumber: string; notice: string }
 }
@@ -92,6 +102,7 @@ export function gameplayError(error: unknown): string {
       case 'proximity_inaccurate': return 'Your location is not precise enough. Step into the open and try again.'
       case 'proximity_stale': return 'Your location reading is too old. Try again.'
       case 'checkpoint_geography_unavailable': return "This checkpoint has no GPS position. Ask your Organizer to confirm your arrival."
+      case 'team_not_ready': return 'Your team is not ready yet. Everyone finishes their personal challenge first.'
       case 'invalid_hunt_state': return 'The Hunt is not running right now.'
       case 'checkpoint_not_current': case 'stage_already_solved': return 'This step was already completed. Refreshing…'
       case 'challenge_unsupported': return "This checkpoint's challenge can't be played in the app yet. Contact your Organizer."
