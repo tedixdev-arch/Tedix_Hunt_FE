@@ -42,7 +42,9 @@ function Pairing({ left, right, value, onChange, label }: { left: Item[]; right:
 const Evidence = ({ title, items }: { title: string; items: Item[] }) => items.length ? <div><p className="text-sm font-bold uppercase tracking-wider text-slate-400">{title}</p>
   <ul className="mt-2 grid gap-1">{items.map(i => <li key={i.id} className="rounded-lg bg-slate-950/60 px-3 py-2"><MathText text={i.text} /></li>)}</ul></div> : null
 
-export function CustomExercisePlay({ exercise, onChange }: { exercise: Exercise; onChange: (response: CustomExerciseResponse | null) => void }) {
+export function CustomExercisePlay({ exercise, onChange, hideEvidence = false }: { exercise: Exercise; onChange: (response: CustomExerciseResponse | null) => void
+  /** The Team screen already lists every contribution by owner. */
+  hideEvidence?: boolean }) {
   const d = exercise.interaction
   const [text, setText] = useState(''), [choice, setChoice] = useState(''), [second, setSecond] = useState('')
   const [selected, setSelected] = useState<string[]>([]), [order, setOrder] = useState<string[]>([]), [map, setMap] = useState<Record<string, string>>({})
@@ -78,6 +80,7 @@ export function CustomExercisePlay({ exercise, onChange }: { exercise: Exercise;
   }, [exercise.type, d, text, choice, second, selected, order, map, numberValue, left])
   useEffect(() => { onChange(response) }, [response])
 
+  const evidence = (title: string, value: unknown) => hideEvidence ? null : <Evidence title={title} items={list(value)} />
   let body: ReactNode
   const textInput = (label: string, numeric = false) => <label className="block font-semibold">{label}<input aria-label={label} className={field} inputMode={numeric ? 'decimal' : 'text'} autoComplete="off" value={text} onChange={e => setText(e.target.value)} /></label>
   switch (exercise.type) {
@@ -109,11 +112,11 @@ export function CustomExercisePlay({ exercise, onChange }: { exercise: Exercise;
     }
     case 'rule-discovery': body = <><ul className="grid gap-1 font-mono">{(Array.isArray(d.examples) ? d.examples : []).map((x: { input: number; output: number }, i: number) => <li key={i} className="rounded-lg bg-slate-950/60 px-3 py-2">{x.input} → {x.output}</li>)}</ul>
       <p className="font-semibold">Which rule fits?</p><Choice items={list(d.rules)} selected={choice} onSelect={setChoice} label="Rule" />{textInput(`What is the output for ${d.predictionInput}?`, true)}</>; break
-    case 'scrambled-word': body = <><Evidence title="Letters collected" items={list(d.contributions)} />{textInput('Unscrambled word')}</>; break
-    case 'distributed-information': body = <><Evidence title="Facts" items={list(d.facts)} /><Choice items={list(d.options)} selected={choice} onSelect={setChoice} label="Conclusion" /></>; break
-    case 'hypothesis': body = <><Evidence title="Data packets" items={list(d.packets)} /><p className="rounded-lg bg-slate-950/60 p-3 font-mono">Decoder key: {String(d.decoderKey)}</p>{textInput('Decoded answer')}</>; break
-    case 'assemble-machine': body = <><Evidence title="Machine parts" items={list(d.contributions)} /><Choice items={(Array.isArray(d.frequencies) ? d.frequencies : []).map((f: any) => ({ id: String(f.id), text: String(f.text) }))} selected={choice} onSelect={setChoice} label="Frequency" /></>; break
-    case 'clue-synthesis': body = <><Evidence title="Clues" items={list(d.clues)} /><p className="rounded-lg bg-slate-950/60 p-3 font-mono">Answer pattern: {String(d.answerPattern)}</p>{textInput('Your answer')}</>; break
+    case 'scrambled-word': body = <>{evidence('Letters collected', d.contributions)}{textInput('Unscrambled word')}</>; break
+    case 'distributed-information': body = <>{evidence('Facts', d.facts)}<Choice items={list(d.options)} selected={choice} onSelect={setChoice} label="Conclusion" /></>; break
+    case 'hypothesis': body = <>{evidence('Data packets', d.packets)}<p className="rounded-lg bg-slate-950/60 p-3 font-mono">Decoder key: {String(d.decoderKey)}</p>{textInput('Decoded answer')}</>; break
+    case 'assemble-machine': body = <>{evidence('Machine parts', d.contributions)}<Choice items={(Array.isArray(d.frequencies) ? d.frequencies : []).map((f: any) => ({ id: String(f.id), text: String(f.text) }))} selected={choice} onSelect={setChoice} label="Frequency" /></>; break
+    case 'clue-synthesis': body = <>{evidence('Clues', d.clues)}<p className="rounded-lg bg-slate-950/60 p-3 font-mono">Answer pattern: {String(d.answerPattern)}</p>{textInput('Your answer')}</>; break
     case 'filter-noise': body = <Multi items={list(d.signals)} selected={selected} onToggle={toggle} label="Select every trusted signal" />; break
     case 'shared-final-key': body = <><p className="text-slate-300"><MathText text={String(d.orderingInstructions)} /></p><Ordering items={list(d.contributions)} order={order} onChange={setOrder} />
       {order.length > 0 && <p className="font-mono text-2xl tracking-[0.3em]">{order.map(id => list(d.contributions).find(p => p.id === id)?.text).join('')}</p>}</>; break
