@@ -41,4 +41,6 @@ export type { OrganizerApplication, OrganizerApplicationApproval, OrganizerAppli
 export { CreatorApplicationsApi, creatorApplicationsApi, creatorApplicationsPendingChangedEvent, notifyCreatorApplicationsPendingChanged } from './creatorApplications.ts';
 export type { CreatorApplication, CreatorApplicationDecision, CreatorApplicationInput, CreatorApplicationStatus } from './creatorApplications.ts';
 export { HuntRewardsApi, RewardOptionsApi, huntRewardsApi, rewardOptionsApi, rewardSaveError } from './rewards.ts';
-export type { HuntRewards, LeaderboardReward, LeaderboardRewardInput, RewardDetails, RewardKind, RewardOption, RewardOptions, RewardProvider, SpecialAward, SpecialAwardDefinition, SpecialAwardInput, VirtualRewardCategory } from './rewards.ts';
+export type { HuntRewards, LeaderboardReward, LeaderboardRewardInput, LogisticsMethod, PrizeDistribution, RewardDetails, RewardKind, RewardOption, RewardOptions, RewardProvider, SpecialAward, SpecialAwardDefinition, SpecialAwardInput, VirtualRewardCategory } from './rewards.ts';
+export { PrizesApi, claimStatusLabels, logisticsLabels, prizeError, prizesApi } from './prizes.ts';
+export type { AdminPrizeAward, CeremonyStep, ClaimStatus, HuntResults, Prize, PrizeInput, PrizePool, PrizeStatus, ResultAward, ResultEntry, SpecialAwardType } from './prizes.ts';

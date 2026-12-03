@@ -5,6 +5,7 @@ import { gameplayApi, gameplayError, type AnswerResult, type CurrentCheckpoint, 
 import { TeamStatus } from '../features/play/TeamStatus'
 import { KeyEarned, ownKey, TeamAnswered, TeamProgress, TeamSolve } from '../features/play/TeamScreens'
 import { CustomExercisePlay } from '../features/play/CustomExercisePlay'
+import { HuntResultsView } from '../features/play/ResultsCeremony'
 
 /** Live, server-authoritative play. All checking, scoring and progression happen on the API. */
 const button = 'min-h-14 w-full rounded-xl bg-emerald-400 px-5 font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-400'
@@ -219,6 +220,8 @@ export function LiveHuntPlayPage() {
   // The Team challenge opens per checkpoint by choice, once ready; a reload returns to the shared progress screen.
   const [opened, setOpened] = useState<string | null>(null)
   const [panel, setPanel] = useState<'leaderboard' | 'help' | null>(null)
+  // The Hunt ended (scores locked): play is closed and the results/ceremony take over.
+  const [closed, setClosed] = useState(false)
   const stateRef = useRef(state); stateRef.current = state
   // An older response must never overwrite a newer one (polling overlaps with answers).
   const sequence = useRef(0)
@@ -235,7 +238,11 @@ export function LiveHuntPlayPage() {
   const load = useCallback(async () => {
     const mine = ++sequence.current
     try { const next = await gameplayApi.state(huntId); if (mine === sequence.current) { show(next); setError('') } }
-    catch (e) { if (mine === sequence.current) setError(gameplayError(e)) }
+    catch (e) {
+      if (mine !== sequence.current) return
+      if (e instanceof ApiError && e.status === 409 && (e.details as { error?: string } | undefined)?.error === 'invalid_hunt_state') { setClosed(true); setError(''); return }
+      setError(gameplayError(e))
+    }
   }, [huntId, show])
   useEffect(() => { void load() }, [load])
   // Poll while waiting on the Organizer (start/resume or manual check-in); stop once playing or finished.
@@ -264,6 +271,10 @@ export function LiveHuntPlayPage() {
     }
     setState(result.state)
   }
+  if (closed) return <main className="min-h-dvh bg-[#07110f] text-white"><div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 pb-6 pt-6">
+    {state && <p className="truncate text-xs font-bold uppercase tracking-[0.2em] text-slate-400">{state.huntName}</p>}
+    <div className="mt-4 flex flex-1 flex-col"><HuntResultsView huntId={huntId} finished /></div>
+  </div></main>
   if (!state) return <main className="grid min-h-dvh place-items-center bg-[#07110f] px-5 text-center text-white"><div>{error ? <><p role="alert" className="text-amber-200">{error}</p><button className={`${button} mt-5`} onClick={() => void load()}>Try again</button><Link className="mt-3 block text-slate-300 underline" to="/join">Back to join</Link></> : <p role="status">Loading your Hunt…</p>}</div></main>
   const completed = state.checkpoints.filter(c => c.completed).length
   return <main className="min-h-dvh bg-[#07110f] text-white"><div className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 pb-6 pt-4">
@@ -285,6 +296,7 @@ export function LiveHuntPlayPage() {
       : state.stage === 'waiting' ? <section className="flex flex-1 flex-col justify-center gap-3"><h1 className="text-4xl font-extrabold">{state.mission.name ?? state.mission.displayName}</h1>{state.mission.briefing && <p className="text-slate-300">{state.mission.briefing}</p>}<p className={card} role="status">{state.huntStatus === 'paused' ? 'The Organizer paused the Hunt. Your progress is saved.' : "The Hunt hasn't started yet. Stay with your Organizer. This screen updates automatically."}</p></section>
       : state.stage === 'navigate' ? <><Navigate state={state} onArrived={next => { ++sequence.current; show(next) }} />{state.team && <div className="mt-4"><TeamStatus team={state.team} /></div>}</>
       : state.stage === 'finished' ? <section className="flex flex-1 flex-col gap-4"><p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">Mission complete</p><h1 className="text-4xl font-extrabold">{state.mission.signal ?? state.mission.displayName}</h1><p className="text-3xl font-bold">{state.score} points</p>
+          <HuntResultsView huntId={state.huntId} finished />
           <ol className="grid gap-2">{state.history.map(h => <li key={h.checkpointId} className={card}><p className="text-xs uppercase tracking-wider text-slate-400">{h.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${h.ordinal}`} · {h.location}</p><p className="mt-1 font-bold">{h.storyObjective}</p>{h.teamAnswer && <p className="mt-1 font-mono text-emerald-300">{h.teamAnswer}</p>}{h.submittedBy && <p className="text-sm text-slate-400">Submitted by {h.submittedBy}</p>}</li>)}</ol>
           <button className={button} onClick={() => setPanel('leaderboard')}>See the leaderboard</button></section>
       : state.stage === 'team' && state.team && !(state.team.ready && opened === state.current?.checkpointId) ? <TeamProgress team={state.team} onOpen={() => setOpened(state.current!.checkpointId)} />
