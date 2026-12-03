@@ -1,7 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { OrganizerHeader } from './OrganizerFlow'
-import { leaderboardPhysicalInventory, specialPhysicalInventory } from '../data/rewardInventory'
 import { adminTemplateReviewsApi, creatorApplicationsApi, creatorApplicationsPendingChangedEvent, organizerApplicationsApi, organizerApplicationsPendingChangedEvent } from '../services/api'
 
 const sidebarPreferenceKey = 'tedixhunt_admin_sidebar_collapsed'
@@ -17,7 +16,7 @@ const navigationGroups = [
     {id:'content-review',label:'Content Review',path:'/admin/content-review',icon:'document'},
     {id:'templates',label:'Template Reviews',path:'/admin/templates',icon:'document'},
     {id:'locations',label:'Locations',path:'/admin/locations',icon:'map'},
-    {id:'rewards',label:'Reward Inventory',path:'/admin/rewards',icon:'gift'},
+    {id:'rewards',label:'Prizes',path:'/admin/rewards',icon:'gift'},
   ]},
   {label:'People',items:[
     {id:'organizer-applications',label:'Organizer Applications',path:'/admin/organizer-applications',icon:'document'},
@@ -125,16 +124,6 @@ export function AdminShell({active,children}:{active:string;children:ReactNode})
 }
 
 
-type InventoryAllocation = { pool:string; prize:string; units:number }
-const prizeLots=['Mystery Tech Kit · Lot A','Explorer Pack · Lot B','City Challenge Set · Lot C','Partner Gift Pack · Lot D']
-
-export function AdminRewardInventoryPage() {
-  const [allocations,setAllocations]=useState<InventoryAllocation[]>([
-    ...Object.entries(leaderboardPhysicalInventory).map(([pool,units],index)=>({pool,units,prize:prizeLots[index%prizeLots.length]})),
-    {pool:'Team Special Awards',units:specialPhysicalInventory.Team,prize:'Team Discovery Pack · Lot S1'},
-    {pool:'Personal Special Awards',units:specialPhysicalInventory.Personal,prize:'Individual Explorer Pack · Lot S2'},
-  ])
-  const update=(pool:string,change:Partial<InventoryAllocation>)=>setAllocations(current=>current.map(item=>item.pool===pool?{...item,...change}:item))
-  return <AdminShell active="rewards"><div className="mt-6 flex flex-wrap items-end justify-between gap-4"><div><h2 className="text-3xl font-bold">Physical Reward Inventory</h2><p className="mt-2 max-w-2xl text-slate-600">Assign hidden prize lots and unit quantities to leaderboard places and Special Award pools.</p></div><span className="rounded-full bg-violet-100 px-3 py-2 text-xs font-semibold text-violet-800">Admin only · prize identities hidden elsewhere</span></div><div className="mt-6 grid gap-5 lg:grid-cols-[1fr_320px]"><section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h3 className="text-xl font-bold">Leaderboard allocation</h3><p className="mt-1 text-sm text-slate-500">The Organizer sees only required units, available units and availability status.</p><div className="mt-5 space-y-3">{allocations.slice(0,5).map(item=><article className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-[120px_1fr_130px] sm:items-end" key={item.pool}><div><span className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Leaderboard</span><h4 className="mt-1 text-lg font-bold">{item.pool}</h4></div><label className="text-xs font-semibold">Hidden prize lot<select className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" value={item.prize} onChange={e=>update(item.pool,{prize:e.target.value})}>{prizeLots.map(lot=><option key={lot}>{lot}</option>)}</select></label><label className="text-xs font-semibold">Available units<input className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" min="0" type="number" value={item.units} onChange={e=>update(item.pool,{units:Number(e.target.value)})}/></label></article>)}</div></section><aside className="h-fit rounded-2xl border border-violet-200 bg-violet-50 p-5"><p className="text-xs font-semibold uppercase tracking-wide text-violet-800">Secrecy rule</p><h3 className="mt-2 text-xl font-bold text-violet-950">Prize details stay here</h3><p className="mt-3 text-sm leading-6 text-violet-900">Organizers and participants never see the product, image, brand or value before final results. They see only anonymous availability.</p></aside></div><section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h3 className="text-xl font-bold">Special Award pools</h3><p className="mt-1 text-sm text-slate-500">These units are separate from inventory reserved for leaderboard places.</p><div className="mt-5 grid gap-3 md:grid-cols-2">{allocations.slice(5).map(item=><article className="rounded-xl border border-slate-200 bg-slate-50 p-4" key={item.pool}><h4 className="font-bold">{item.pool}</h4><label className="mt-4 block text-xs font-semibold">Hidden prize lot<input className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" value={item.prize} onChange={e=>update(item.pool,{prize:e.target.value})}/></label><label className="mt-3 block text-xs font-semibold">Available units<input className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3" min="0" type="number" value={item.units} onChange={e=>update(item.pool,{units:Number(e.target.value)})}/></label></article>)}</div></section><div className="mt-5 flex justify-end"><button className="min-h-12 rounded-xl bg-emerald-500 px-6 font-bold" type="button">Save inventory allocation</button></div></AdminShell>
-}
+// The Prizes page (inventory, Special Award types, allocations) lives in AdminPrizes.tsx.
+export { AdminRewardInventoryPage } from './AdminPrizes'
 

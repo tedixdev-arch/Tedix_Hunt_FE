@@ -5,6 +5,7 @@ import { OrganizerHuntGeographyInspection } from '../components/OrganizerHuntGeo
 import { ApiError, huntsApi, type HuntLifecycleAction } from '../services/api'
 import { huntOperationsApi, type HuntMonitor } from '../services/api/operations'
 import { HuntMonitorPanels } from '../features/hunts/HuntMonitorPanels'
+import { OrganizerResultsPanel } from '../features/play/ResultsCeremony'
 import { copyParticipantLink, participantLink } from './participantAccess'
 
 const statusLabel: Record<string, string> = { draft: 'Draft', published: 'Published · not started', active: 'Live', paused: 'Paused', cancelled: 'Cancelled', finished: 'Finished' }
@@ -70,6 +71,7 @@ export function OrganizerMonitorPage() {
           {notice && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-800" role="status">{notice}</p>}
         </header>
 
+        <OrganizerResultsPanel huntId={huntId} huntStatus={hunt.status} busy={!!busy} onClose={() => lifecycle('finish')} />
         <HuntMonitorPanels data={data} busy={busy} run={run} huntId={huntId} />
         <div className="mt-5"><OrganizerHuntGeographyInspection key={huntId} huntId={huntId} /></div>
       </>}

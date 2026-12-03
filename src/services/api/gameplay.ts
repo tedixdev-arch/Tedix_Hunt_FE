@@ -52,6 +52,8 @@ export interface PlayState {
   policyRevision: string
   mission: { displayName: string; theme: string | null; name: string | null; signal: string | null; briefing: string | null; finishLocation: string | null }
   score: number; startedAt: string | null; finishedAt: string | null; durationMinutes: number | null
+  /** When the Hunt's scheduled end locks scores (server time). */
+  closesAt?: string | null
   checkpoints: Array<{ checkpointId: string; ordinal: number; kind: 'regular' | 'finish'; accessState: 'not_yet_accessible' | 'eligible_for_proximity' | 'proximity_verified'; completed: boolean }>
   stage: PlayStage
   /** Single Hunters never receive `team` or Team challenge content. */
