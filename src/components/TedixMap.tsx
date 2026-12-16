@@ -77,6 +77,10 @@ export type TedixMapProps = {
   routeOverview?: LineString
   walkingRoute?: LineString
   checkpoints?: TedixMapCheckpoint[]
+  /** Draw discovery-radius circles around `checkpoints` (default). Participants see markers only. */
+  checkpointRadii?: boolean
+  /** The device's live position: a "you are here" dot plus its reported accuracy circle. Updated in place. */
+  userPosition?: { latitude: number; longitude: number; accuracyMeters: number }
   finishPointSelected?: boolean
   onFinishPointSelect?: () => void
   onFinishPointMove?: (latitude: number, longitude: number) => void
@@ -95,6 +99,8 @@ export function TedixMap({
   className = '',
   locationSearch = false,
   checkpoints,
+  checkpointRadii = true,
+  userPosition,
   finishPoint,
   walkingRoute,
   routeOverview,
@@ -374,7 +380,7 @@ export function TedixMap({
       return marker
     })
     const draw = () => {
-      if (map.getSource(sourceId)) return
+      if (!checkpointRadii || map.getSource(sourceId)) return
       map.addSource(sourceId, { type: 'geojson', data: { type: 'FeatureCollection', features: checkpoints.map(checkpointRadius) } })
       map.addLayer({ id: fillId, type: 'fill', source: sourceId, paint: { 'fill-color': '#059669', 'fill-opacity': .12 } })
       map.addLayer({ id: lineId, type: 'line', source: sourceId, paint: { 'line-color': '#059669', 'line-width': ['case', ['get', 'selected'], 3, 1] } })
@@ -389,7 +395,47 @@ export function TedixMap({
       if (map.getLayer(fillId)) map.removeLayer(fillId)
       if (map.getSource(sourceId)) map.removeSource(sourceId)
     }
-  }, [checkpoints, onCheckpointSelect, onCheckpointMove, accessToken, mapAttempt])
+  }, [checkpoints, checkpointRadii, onCheckpointSelect, onCheckpointMove, accessToken, mapAttempt])
+
+  // "You are here": one marker and one accuracy source per map instance, moved on every reading (no re-creation).
+  const userMarker = useRef<mapboxgl.Marker | null>(null)
+  const latestUser = useRef(userPosition); latestUser.current = userPosition
+  const hasUser = !!userPosition
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !hasUser) return
+    const sourceId = 'tedix-user-accuracy'
+    const element = document.createElement('div')
+    element.setAttribute('role', 'img')
+    element.setAttribute('aria-label', 'Your location')
+    element.dataset.userPosition = 'true'
+    element.className = 'h-5 w-5 rounded-full border-[3px] border-white bg-blue-600 shadow-[0_0_0_6px_rgba(37,99,235,0.25)]'
+    const start = latestUser.current!
+    const marker = new mapboxgl.Marker({ element }).setLngLat([start.longitude, start.latitude]).addTo(map)
+    userMarker.current = marker
+    const draw = () => {
+      const point = latestUser.current
+      if (!point || map.getSource(sourceId)) return
+      map.addSource(sourceId, { type: 'geojson', data: checkpointRadius({ ...point, radiusMeters: Math.max(1, point.accuracyMeters) }) })
+      map.addLayer({ id: `${sourceId}-fill`, type: 'fill', source: sourceId, paint: { 'fill-color': '#2563eb', 'fill-opacity': .12 } })
+    }
+    if (map.isStyleLoaded()) draw()
+    map.on('style.load', draw)
+    return () => {
+      map.off('style.load', draw)
+      marker.remove(); userMarker.current = null
+      if (mapRef.current !== map) return
+      if (map.getLayer(`${sourceId}-fill`)) map.removeLayer(`${sourceId}-fill`)
+      if (map.getSource(sourceId)) map.removeSource(sourceId)
+    }
+  }, [hasUser, accessToken, mapAttempt])
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !userPosition || !validPosition(userPosition)) return
+    userMarker.current?.setLngLat([userPosition.longitude, userPosition.latitude])
+    const source = map.getSource('tedix-user-accuracy') as mapboxgl.GeoJSONSource | undefined
+    source?.setData?.(checkpointRadius({ ...userPosition, radiusMeters: Math.max(1, userPosition.accuracyMeters) }))
+  }, [userPosition?.latitude, userPosition?.longitude, userPosition?.accuracyMeters])
 
   useEffect(() => {
     const map = mapRef.current

@@ -33,7 +33,7 @@ test('navigation stage shows the destination, server score and a check-in action
   await render()
   expect(mocks.state).toHaveBeenCalledWith('hunt-1')
   expect(container.textContent).toContain('MATTHIAS REX STATUE')
-  expect(container.textContent).toContain('Get within 25 m')
+  expect(container.textContent).toContain("we'll let you know when you're within 25 m")
   expect(button("I'm here")).toBeTruthy()
   expect(container.textContent).toContain('500')
 })

@@ -1,5 +1,6 @@
 import { reconcileAllocationCheckpoint } from '../features/creator/content/templateAllocation'
 import { NavigationPreview } from '../features/creator/NavigationPreview'
+import { NavigationClueFields } from '../features/creator/NavigationClueFields'
 import { templateCategories } from '../features/creator/content/classification'
 import { pointsWithoutChallenge } from '../features/creator/challengeCoverage'
 import { AgeRangeField, DurationField, ParticipantRangeField, TeamSizeField } from '../features/creator/TemplateDetailFields'
@@ -97,6 +98,7 @@ function CheckpointEditor({ context, names, checkpointCount, featureId, gameplay
     <div className="mt-4 flex rounded-xl bg-slate-100 p-1"><button type="button" aria-pressed={source === 'approved'} onClick={() => setSource('approved')} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${source === 'approved' ? 'bg-white shadow' : ''}`}>Approved component</button><button type="button" aria-pressed={source === 'new'} onClick={() => setSource('new')} className={`min-h-10 flex-1 rounded-lg text-sm font-bold ${source === 'new' ? 'bg-white shadow' : ''}`}>Create new</button></div>
     {source === 'approved' ? <>
       <CheckpointGameplayEditor fields={[gameplayField]} value={selected ?? {}} onChange={update} />
+      <NavigationClueFields key={slotKey} value={selected ?? {}} destinationName={checkpointNames[index + 1]} onChange={update} />
       <NavigationPreview value={selected ?? {}} checkpointName={checkpointNames[index]} destinationName={checkpointNames[index + 1]} />
     </> : <PrototypeComponentEditor key={`${featureId}-${index}`} isChallenge={featureId !== 'navigation'} checkpointName={checkpointNames[index]} />}
     </> : <ChallengeAuthoring context={{ ...context, usedPersonalIds: [...gameplay.filter((_, number) => number !== index), ...(index === checkpointCount ? [] : terminal ? [terminal] : [])].flatMap(cp => { const a = cp.libraryAllocations?.personal; return a && 'contentId' in a && a.contentId ? [a.contentId] : [] }) }} key={`${gameplayField}:${index}`} field={gameplayField} value={selected ?? {}} onChange={update} draft={drafts[`${gameplayField}:${index === checkpointCount ? 'terminal' : index}`]} onDraftChange={draft => onDraftsChange({ ...drafts, [`${gameplayField}:${index === checkpointCount ? 'terminal' : index}`]: draft })} />}

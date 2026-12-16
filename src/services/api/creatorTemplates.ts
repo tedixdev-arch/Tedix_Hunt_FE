@@ -111,6 +111,11 @@ export class CreatorTemplatesApi {
   submit(key: string, version: number): Promise<CreatorTemplate> {
     return this.client.post(`/api/creator/templates/${encodeURIComponent(key)}/submit`, { version })
   }
+
+  /** Landmark reference image (JPEG, PNG or WebP, at most 2 MB). Save the returned id as the checkpoint's landmarkImageId. */
+  uploadImage(image: Blob): Promise<{ id: string; url: string; contentType: string; byteSize: number }> {
+    return this.client.post('/api/creator/images', image)
+  }
 }
 
 export const creatorTemplatesApi = new CreatorTemplatesApi()

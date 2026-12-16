@@ -61,6 +61,16 @@ test('POST sends and parses JSON', async () => {
   assert.equal(calls[0].init?.body, JSON.stringify({ name: 'hunt' }));
 });
 
+test('POST sends an image Blob as-is with its own Content-Type', async () => {
+  const session = new MemorySession(); session.tokens = { accessToken: 'access' };
+  const { client, calls } = mockClient([json({ id: 'img' }, 201)], session);
+  const image = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+  assert.deepEqual(await client.post('/api/creator/images', image), { id: 'img' });
+  assert.equal(new Headers(calls[0].init?.headers).get('content-type'), 'image/jpeg');
+  assert.equal(calls[0].init?.body, image);
+  assert.equal(new Headers(calls[0].init?.headers).get('authorization'), 'Bearer access');
+});
+
 test('access token is attached when available', async () => {
   const session = new MemorySession();
   session.tokens = { accessToken: 'access' };

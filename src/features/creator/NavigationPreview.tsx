@@ -1,3 +1,4 @@
+import { buildApiUrl } from '../../services/api/config'
 import type { CheckpointGameplay } from './checkpointGameplay'
 import { gameplayPresentation } from './CheckpointGameplayEditor'
 import { ParticipantPreviewShell } from './ParticipantPreviewShell'
@@ -14,6 +15,7 @@ export function NavigationPreview({ value, checkpointName, destinationName, prot
   const direction = text(value.direction), distance = text(value.distance), clue = text(value.navigationClue)
   const destination = text(value.nextLocation) || destinationName
   const angle = bearings[direction.toUpperCase()]
+  const image = typeof value.landmarkImageId === 'string' ? value.landmarkImageId : null
   return <div className="mt-5" aria-live="polite">
     <ParticipantPreviewShell compact label="Mobile navigation preview">
       <section className="space-y-4">
@@ -28,7 +30,7 @@ export function NavigationPreview({ value, checkpointName, destinationName, prot
             </svg>
             <dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-slate-600">Direction</dt><dd className="font-bold">{direction || 'Not configured'}</dd></div><div><dt className="text-slate-600">Distance</dt><dd className="font-bold">{distance || 'Not configured'}</dd></div></dl>
           </>}
-          {mode === 'landmark' && <div className="challenge-edit-card text-sm"><p className="font-bold">Recognize the landmark</p><p className="mt-2 text-slate-600">Placeholder: landmark image unavailable</p></div>}
+          {mode === 'landmark' && <div className="challenge-edit-card text-sm"><p className="font-bold">Recognize the landmark</p>{image ? <img src={buildApiUrl(`/api/images/${image}`)} alt="Landmark reference" className="mt-2 max-h-40 w-full rounded-lg object-contain" /> : <p className="mt-2 text-slate-600">Placeholder: landmark image unavailable</p>}</div>}
           {mode === 'decoded-route' && <div className="challenge-edit-card text-sm"><p className="font-bold">Decoded route</p><p className="mt-2">{direction || 'Placeholder: decoded direction'}</p></div>}
           {mode === 'signal-strength' && <div className="challenge-edit-card text-sm"><p className="font-bold">Signal strength</p><div className="mt-3 flex items-end justify-center gap-2" aria-hidden="true">{[16, 24, 32, 40, 48].map(height => <span key={height} className="w-5 rounded border border-slate-300 bg-slate-100" style={{ height }} />)}</div><p className="mt-2 text-slate-600">Placeholder: signal unavailable in preview</p></div>}
           <p className="whitespace-pre-wrap text-sm">{clue || 'Placeholder: destination or landmark clue'}</p>

@@ -6,7 +6,7 @@ export interface GeoTarget { latitude: number; longitude: number; radiusMeters: 
 export interface Navigation {
   location: string | null
   target: GeoTarget | null
-  clue: { nextLocation: string | null; direction: string | null; distance: string | null; navigationClue: string | null; navigationMode: string | null } | null
+  clue: { nextLocation: string | null; direction: string | null; distance: string | null; navigationClue: string | null; navigationMode: string | null; /** API path of the Creator's landmark reference image for this clue. */ landmarkImageUrl?: string | null } | null
 }
 export interface PersonalChallenge {
   id?: string; kind?: string; title?: string; label?: string; prompt?: string; location?: string
@@ -60,7 +60,8 @@ export interface PlayState {
   format?: 'team' | 'solo' | null
   team?: TeamStatus
   current: CurrentCheckpoint | null
-  history: Array<{ checkpointId: string; ordinal: number; kind: string; location: string | null; storyObjective: string | null; storySuccess?: string | null; teamAnswer?: string | null; submittedBy?: string | null; completedAt: string | null }>
+  /** Completed checkpoints only. `position` lets the map show where the participant has already been. */
+  history: Array<{ checkpointId: string; ordinal: number; kind: string; location: string | null; position?: { latitude: number; longitude: number } | null; storyObjective: string | null; storySuccess?: string | null; teamAnswer?: string | null; submittedBy?: string | null; completedAt: string | null }>
   /** Platform Settings shown to participants. */
   safety?: { emergencyNumber: string; notice: string }
 }

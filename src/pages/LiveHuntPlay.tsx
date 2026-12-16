@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError } from '../services/api/client'
 import { gameplayApi, gameplayError, type AnswerResult, type CurrentCheckpoint, type CustomExerciseResponse, type LeaderboardEntry, type PlayState } from '../services/api/gameplay'
@@ -6,17 +6,16 @@ import { TeamStatus } from '../features/play/TeamStatus'
 import { KeyEarned, ownKey, TeamAnswered, TeamProgress, TeamSolve } from '../features/play/TeamScreens'
 import { CustomExercisePlay } from '../features/play/CustomExercisePlay'
 import { HuntResultsView } from '../features/play/ResultsCeremony'
+import { completedMapCheckpoints, evaluateProximity, firstCheckpointMarker, validLatLng } from '../features/play/geofence'
+import { NavigationClue } from '../features/play/NavigationClue'
+import { ParticipantNavigationMap } from '../features/play/ParticipantNavigationMap'
+import { useParticipantLocation, type LocationStatus } from '../features/play/useParticipantLocation'
+import { useProximityAlert } from '../features/play/useProximityAlert'
 
 /** Live, server-authoritative play. All checking, scoring and progression happen on the API. */
 const button = 'min-h-14 w-full rounded-xl bg-emerald-400 px-5 font-bold text-slate-950 disabled:bg-slate-700 disabled:text-slate-400'
 const ghost = 'min-h-12 rounded-xl border border-white/20 px-4 font-bold text-white disabled:opacity-40'
 const card = 'rounded-2xl border border-white/10 bg-white/5 p-5'
-
-function distanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
-  const r = (v: number) => v * Math.PI / 180
-  const h = Math.sin(r(b.latitude - a.latitude) / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(r(b.longitude - a.longitude) / 2) ** 2
-  return 2 * 6_371_008.8 * Math.asin(Math.sqrt(Math.min(1, h)))
-}
 
 function currentPosition(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
@@ -102,19 +101,37 @@ function HelpDialog({ huntId, safety, onClose }: { huntId: string; safety?: Play
     </section></div>
 }
 
+const locationMessages: Record<Exclude<LocationStatus, 'ok'>, string> = {
+  locating: 'Finding your location… Allow location access if your phone asks.',
+  inaccurate: 'Your GPS signal is weak right now. Move into the open for a more precise reading.',
+  denied: 'Location access is blocked. Allow location for this site in your browser settings so we can tell you when you are close. You can still follow the clue.',
+  unavailable: "We can't read your location. Turn on location services (GPS) and try again outdoors.",
+  lost: 'GPS signal lost. We keep trying; your progress is safe.',
+  unsupported: "This device can't share its location. Follow the clue and ask your Organizer to confirm your arrival.",
+}
+
+/** Location hint only (within 25 m). Arrival is still confirmed by the participant with "I'm here". */
+function ProximityNotice({ onDismiss }: { onDismiss: () => void }) {
+  return <div role="status" className="fixed inset-x-3 top-3 z-30 mx-auto max-w-lg rounded-2xl bg-emerald-400 p-4 text-slate-950 shadow-2xl">
+    <p className="text-lg font-extrabold">You're at the checkpoint!</p>
+    <p className="mt-1">You are within 25 m. Look around, then tap “I'm here” to check in.</p>
+    <button type="button" className="mt-3 min-h-11 rounded-xl bg-slate-950 px-4 font-bold text-white" onClick={onDismiss}>Got it</button>
+  </div>
+}
+
 function Navigate({ state, onArrived }: { state: PlayState; onArrived: (next: PlayState) => void }) {
   const current = state.current!
   const target = current.navigation.target
-  const [position, setPosition] = useState<GeolocationPosition | null>(null)
-  const [locationOff, setLocationOff] = useState(!('geolocation' in navigator))
+  const location = useParticipantLocation(true)
+  // Hint only, for the checkpoint the server has unlocked. Nothing here checks in or opens a challenge.
+  const proximity = useProximityAlert(state.huntId, current.checkpointId, target, location)
+  // The participant's own proximity band, used only for the signal-strength clue visual.
+  const signal = location.status === 'ok' && location.fix && validLatLng(target) ? evaluateProximity(location.fix, target).status : null
+  const completedKey = JSON.stringify([state.checkpoints, state.history, current.checkpointId])
+  const completed = useMemo(() => completedMapCheckpoints(state), [completedKey])
+  const first = useMemo(() => firstCheckpointMarker(state), [completedKey, state.stage, target?.latitude, target?.longitude])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (!('geolocation' in navigator)) return
-    const id = navigator.geolocation.watchPosition(next => { setPosition(next); setLocationOff(false) }, () => setLocationOff(true), { enableHighAccuracy: true, maximumAge: 5000 })
-    return () => navigator.geolocation.clearWatch(id)
-  }, [])
-  const distance = target && position ? Math.round(distanceMeters(position.coords, target)) : null
   async function arrive(override?: { latitude: number; longitude: number }) {
     setBusy(true); setError('')
     try {
@@ -128,19 +145,14 @@ function Navigate({ state, onArrived }: { state: PlayState; onArrived: (next: Pl
       setError(e instanceof GeolocationPositionError ? (e.code === 1 ? 'Location permission is off. Allow location access, or ask your Organizer to confirm your arrival.' : "We couldn't read your location. Try again outdoors.") : e instanceof Error && e.message === 'unsupported' ? 'This device has no location support. Ask your Organizer to confirm your arrival.' : gameplayError(e))
     } finally { setBusy(false) }
   }
-  const clue = current.navigation.clue
-  const destination = current.ordinal === 1 ? current.navigation.location : clue?.nextLocation ?? current.navigation.location
   return <section className="flex flex-1 flex-col gap-4">
-    <p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">{current.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${current.ordinal} of ${state.checkpoints.length}`}</p>
-    <h1 className="text-4xl font-extrabold tracking-tight">{destination ?? 'Next checkpoint'}</h1>
+    <NavigationClue current={current} total={state.checkpoints.length} signal={signal} />
+    {proximity.alert && <ProximityNotice onDismiss={proximity.dismiss} />}
     {current.ordinal === 1 && state.safety?.notice && <p className="rounded-xl bg-amber-400/10 p-3 text-sm text-amber-100">{state.safety.notice}</p>}
-    {clue?.navigationClue && <div className={card}><p className="text-sm text-slate-300">Story clue{clue.direction ? ` · ${clue.direction}` : ''}{clue.distance ? ` · ${clue.distance}` : ''}</p><p className="mt-2 text-lg">{clue.navigationClue}</p><p className="mt-2 text-xs text-slate-400">Story directions are part of the puzzle. Use the map for real walking routes and stay safe.</p></div>}
-    {target ? <div className={card}>
-      <p className="text-sm text-slate-300">Distance to checkpoint</p>
-      <p className="mt-1 text-3xl font-bold">{distance === null ? (locationOff ? 'Location unavailable' : 'Locating…') : distance > 1000 ? `${(distance / 1000).toFixed(1)} km` : `${distance} m`}</p>
-      <p className="mt-1 text-sm text-slate-400">Get within {target.radiusMeters} m, then check in.</p>
-      <a className="mt-3 inline-block font-bold text-emerald-300 underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${target.latitude},${target.longitude}&travelmode=walking`}>Open walking route in Maps</a>
-    </div> : <p className={`${card} text-amber-100`}>This checkpoint has no GPS position. Ask your Organizer to confirm your arrival.</p>}
+    <ParticipantNavigationMap completed={completed} firstCheckpoint={first} fix={location.fix && location.status !== 'denied' ? location.fix : null} />
+    {location.status !== 'ok' && <p role="status" className={`rounded-xl p-3 text-sm ${location.status === 'locating' ? 'bg-white/5 text-slate-300' : 'bg-amber-400/10 text-amber-100'}`}>{locationMessages[location.status]}</p>}
+    {target ? <p className="text-sm text-slate-400">Use the clue to find the checkpoint; we'll let you know when you're within 25 m. Get within {target.radiusMeters} m of it, then tap “I'm here” to check in.</p>
+      : <p className={`${card} text-amber-100`}>This checkpoint has no GPS position. Ask your Organizer to confirm your arrival.</p>}
     {error && <p role="alert" className="text-amber-200">{error}</p>}
     <div className="mt-auto grid gap-2">
       {target && <button className={button} disabled={busy || state.huntStatus !== 'active'} onClick={() => void arrive()}>{busy ? 'Checking your location…' : "I'm here"}</button>}
@@ -294,7 +306,7 @@ export function LiveHuntPlayPage() {
         <button className={`${button} mt-6`} onClick={() => setCelebration(null)} autoFocus>Continue</button>
       </section>
       : state.stage === 'waiting' ? <section className="flex flex-1 flex-col justify-center gap-3"><h1 className="text-4xl font-extrabold">{state.mission.name ?? state.mission.displayName}</h1>{state.mission.briefing && <p className="text-slate-300">{state.mission.briefing}</p>}<p className={card} role="status">{state.huntStatus === 'paused' ? 'The Organizer paused the Hunt. Your progress is saved.' : "The Hunt hasn't started yet. Stay with your Organizer. This screen updates automatically."}</p></section>
-      : state.stage === 'navigate' ? <><Navigate state={state} onArrived={next => { ++sequence.current; show(next) }} />{state.team && <div className="mt-4"><TeamStatus team={state.team} /></div>}</>
+      : state.stage === 'navigate' ? <><Navigate key={state.current?.checkpointId} state={state} onArrived={next => { ++sequence.current; show(next) }} />{state.team && <div className="mt-4"><TeamStatus team={state.team} /></div>}</>
       : state.stage === 'finished' ? <section className="flex flex-1 flex-col gap-4"><p className="text-sm font-bold uppercase tracking-[0.2em] text-emerald-300">Mission complete</p><h1 className="text-4xl font-extrabold">{state.mission.signal ?? state.mission.displayName}</h1><p className="text-3xl font-bold">{state.score} points</p>
           <HuntResultsView huntId={state.huntId} finished />
           <ol className="grid gap-2">{state.history.map(h => <li key={h.checkpointId} className={card}><p className="text-xs uppercase tracking-wider text-slate-400">{h.kind === 'finish' ? 'FinishPoint' : `Checkpoint ${h.ordinal}`} · {h.location}</p><p className="mt-1 font-bold">{h.storyObjective}</p>{h.teamAnswer && <p className="mt-1 font-mono text-emerald-300">{h.teamAnswer}</p>}{h.submittedBy && <p className="text-sm text-slate-400">Submitted by {h.submittedBy}</p>}</li>)}</ol>

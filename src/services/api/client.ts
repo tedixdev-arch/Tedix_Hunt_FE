@@ -104,7 +104,9 @@ export class ApiClient {
   private async send<T>(path: string, options: ApiRequestOptions, hasRetried: boolean, origin: SessionSnapshot): Promise<T> {
     const { body, authenticated = true, retryOnUnauthorized = true, headers, ...init } = options;
     const requestHeaders = new Headers(headers);
-    if (body !== undefined) requestHeaders.set('Content-Type', 'application/json');
+    // A Blob (an uploaded image) is sent as-is with its own type; everything else is JSON.
+    const binary = typeof Blob !== 'undefined' && body instanceof Blob;
+    if (body !== undefined) requestHeaders.set('Content-Type', binary ? (body as Blob).type || 'application/octet-stream' : 'application/json');
     if (authenticated && !sameSession(this.session, origin)) throw this.sessionChanged();
     const sent = sessionSnapshot(this.session);
     const accessToken = authenticated ? sent.accessToken : null;
@@ -115,7 +117,7 @@ export class ApiClient {
       response = await this.fetcher(buildApiUrl(path, this.baseUrl), {
         ...init,
         headers: requestHeaders,
-        ...(body !== undefined && { body: JSON.stringify(body) }),
+        ...(body !== undefined && { body: binary ? body as Blob : JSON.stringify(body) }),
       });
     } catch {
       throw new ApiError('The backend is unavailable. Please try again.', null, 'network');
