@@ -13,7 +13,7 @@ vi.mock('../src/services/api/geography', async importOriginal => {
 })
 vi.mock('../src/pages/OrganizerFlow', () => ({ OrganizerHeader: () => null }))
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), createVersion: vi.fn(), submit: vi.fn() }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), create: vi.fn(), createVersion: vi.fn(), submit: vi.fn(), uploadImage: vi.fn() }))
 vi.mock('../src/services/api/creatorTemplates', () => ({ creatorTemplatesApi: mocks }))
 vi.mock('../src/components/TedixMap', () => ({ TedixMap: ({ onMapClick }: any) => onMapClick ? <button type="button" onClick={() => onMapClick(47, 24)}>Place map point</button> : <div aria-label="Read-only route map" /> }))
 vi.mock('../src/features/creator/RouteEditor', () => ({ RouteEditor: (props: any) => <div data-position-count={props.drafts.length}><button type="button" onClick={() => {
@@ -125,6 +125,85 @@ test('legacy non-geographic drafts load and save without introducing geographic 
   expect(container.textContent).not.toContain('Place one FinishPoint in Checkpoint Positions')
   expect(mocks.createVersion).not.toHaveBeenCalled()
   expect(mocks.get).toHaveBeenCalledWith('trail')
+})
+
+test('Navigation clue fields are saved on the departing checkpoint; cleared fields are omitted', async () => {
+  record.content.checkpoints = [
+    { checkpoint: 1, kind: 'square', navigationMode: 'landmark', custom: { preserved: true } },
+    { role: 'terminal', kind: 'build-key', navigationMode: 'none' },
+  ]
+  await render(); await verify(); await click('5.')
+  const fields = () => container.querySelector('article:not([hidden]) [aria-label="Navigation clue"]')
+  // "No navigation" has no onward clue.
+  await selectGameplay('Navigation', 'none')
+  expect(fields()).toBeNull()
+  await selectGameplay('Navigation', 'compass')
+  expect(fields()!.textContent).toContain('Navigation clue to FinishPoint')
+  const typeInto = async (selector: string, value: string) => act(async () => {
+    const element = fields()!.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement
+    const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await typeInto('input:not([placeholder="e.g. 80 m"])', 'Stone Gate')
+  await typeInto('input[placeholder="e.g. 80 m"]', '80 m')
+  await typeInto('textarea', 'Follow the narrow lane.')
+  await act(async () => { const select = fields()!.querySelector('select')!; select.value = 'NW'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  // The Creator preview reflects the clue participants will see.
+  const preview = () => container.querySelector('article:not([hidden]) [aria-label="Mobile navigation preview"]')!.textContent
+  expect(preview()).toContain('Stone Gate'); expect(preview()).toContain('Follow the narrow lane.'); expect(preview()).toContain('80 m')
+  // Clearing a field removes it rather than saving an empty string.
+  await typeInto('input[placeholder="e.g. 80 m"]', '')
+  expect(preview()).not.toContain('80 m')
+  await save()
+  const saved = mocks.createVersion.mock.calls[0][1]
+  expect(saved.checkpoints[0]).toEqual({ checkpoint: 1, kind: 'square', navigationMode: 'compass', custom: { preserved: true },
+    nextLocation: 'Stone Gate', direction: 'NW', navigationClue: 'Follow the narrow lane.' })
+  expect(saved.checkpoints[1]).toEqual({ role: 'terminal', kind: 'build-key', navigationMode: 'none' })
+})
+
+test('Landmark Recognition: the Creator uploads a reference image saved with that checkpoint\'s clue', async () => {
+  record.content.checkpoints = [
+    { checkpoint: 1, kind: 'square', navigationMode: 'compass' },
+    { role: 'terminal', kind: 'build-key', navigationMode: 'none' },
+  ]
+  mocks.uploadImage.mockResolvedValue({ id: '0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10', url: '/api/images/0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10', contentType: 'image/png', byteSize: 4 })
+  await render(); await verify(); await click('5.')
+  await selectGameplay('Navigation', 'landmark')
+  const box = () => container.querySelector('article:not([hidden]) [aria-label="Landmark reference image"]')!
+  expect(box().textContent).toContain('Participants compare this photo')
+  const choose = async (file: File) => act(async () => {
+    const input = box().querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  // Unsupported files are refused before any upload.
+  await choose(new File(['<svg/>'], 'x.svg', { type: 'image/svg+xml' }))
+  expect(box().textContent).toContain('Choose a JPEG, PNG or WebP image.')
+  expect(mocks.uploadImage).not.toHaveBeenCalled()
+  const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'gate.png', { type: 'image/png' })
+  await choose(file)
+  expect(mocks.uploadImage).toHaveBeenCalledWith(file)
+  expect(box().querySelector('img')!.getAttribute('src')).toMatch(/\/api\/images\/0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10$/)
+  expect(box().textContent).toContain('Replace image')
+  // The Creator preview shows the same image for Landmark Recognition.
+  expect(container.querySelector('article:not([hidden]) [aria-label="Mobile navigation preview"] img')).not.toBeNull()
+  await save()
+  expect(mocks.createVersion.mock.calls[0][1].checkpoints[0]).toEqual({ checkpoint: 1, kind: 'square', navigationMode: 'landmark', landmarkImageId: '0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10' })
+})
+
+test('Landmark Recognition: removing the reference image removes it from the checkpoint', async () => {
+  record.content.checkpoints = [
+    { checkpoint: 1, kind: 'square', navigationMode: 'landmark', landmarkImageId: '0b5e3a1c-7d2f-4e8a-9c61-2f4d8b7a9e10', navigationClue: 'Find the gate.' },
+    { role: 'terminal', kind: 'build-key', navigationMode: 'none' },
+  ]
+  await render(); await verify(); await click('5.')
+  const box = () => container.querySelector('article:not([hidden]) [aria-label="Landmark reference image"]')!
+  expect(box().querySelector('img')).not.toBeNull()
+  await act(async () => [...box().querySelectorAll('button')].find(b => b.textContent === 'Remove image')!.click())
+  expect(box().querySelector('img')).toBeNull()
+  await save()
+  expect(mocks.createVersion.mock.calls[0][1].checkpoints[0]).toEqual({ checkpoint: 1, kind: 'square', navigationMode: 'landmark', navigationClue: 'Find the gate.' })
 })
 
 async function selectGameplay(label: string, value: string) {
